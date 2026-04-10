@@ -1,0 +1,16 @@
+node_modules/
+.DS_Store
+dist/
+.vercel/
+
+backend/.env
+frontend/.env
+frontend/.env.local
+
+data/
+uploads/
+
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

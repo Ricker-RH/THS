@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: ai-research-platform-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm run start
+    plan: starter
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: PORT
+        value: 3001
+      - key: MOCK_MODE
+        value: "false"
+      - key: LLM_PROVIDER
+        value: xai
+      - key: XAI_MODEL
+        value: grok-4-fast
+      - key: OPENAI_USE_WEB_SEARCH
+        value: "true"
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: XAI_API_KEY
+        sync: false
