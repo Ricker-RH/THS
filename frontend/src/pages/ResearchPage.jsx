@@ -1,4 +1,4 @@
-// pages/ResearchPage.jsx — AI 联网调研页面
+// pages/ResearchPage.jsx — AI 联网调研页面（支持 Vercel 部署）
 import { useState, useRef, useEffect } from 'react';
 
 // 常用股票快捷按钮
@@ -16,7 +16,7 @@ export default function ResearchPage() {
   const [sources, setSources] = useState([]);
   const [error, setError] = useState('');
   const reportRef = useRef(null);
-  const eventSourceRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
   // 自动滚动到最新内容
   useEffect(() => {
@@ -25,16 +25,16 @@ export default function ResearchPage() {
     }
   }, [report]);
 
-  // 清理 EventSource
+  // 清理请求
   useEffect(() => {
     return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
       }
     };
   }, []);
 
-  const startResearch = () => {
+  const startResearch = async () => {
     const q = query.trim();
     if (!q) return;
 
@@ -44,38 +44,80 @@ export default function ResearchPage() {
     setError('');
     setStatus('researching');
 
-    // 关闭旧的连接
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
+    // 取消之前的请求
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
     }
+    abortControllerRef.current = new AbortController();
 
-    const es = new EventSource(`/api/research?q=${encodeURIComponent(q)}`);
-    eventSourceRef.current = es;
-
-    es.addEventListener('chunk', (e) => {
-      const data = JSON.parse(e.data);
-      setReport(prev => prev + data.text);
-    });
-
-    es.addEventListener('source', (e) => {
-      const source = JSON.parse(e.data);
-      setSources(prev => {
-        if (prev.find(s => s.url === source.url)) return prev;
-        return [...prev, source];
+    try {
+      const response = await fetch('/api/research', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q }),
+        signal: abortControllerRef.current.signal,
       });
-    });
 
-    es.addEventListener('done', () => {
-      setStatus('done');
-      es.close();
-    });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({ error: '请求失败' }));
+        setError(err.error || '调研出错，请重试');
+        setStatus('error');
+        return;
+      }
 
-    es.addEventListener('error', (e) => {
-      const data = JSON.parse(e.data);
-      setError(data.error || '调研出错，请重试');
+      // 处理 SSE 流式响应
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (!line.startsWith('event: ')) continue;
+          
+          const eventType = line.slice(7).trim();
+          const dataLine = lines[i + 1];
+          if (!dataLine?.startsWith('data: ')) continue;
+          
+          try {
+            const data = JSON.parse(dataLine.slice(6));
+            
+            if (eventType === 'source') {
+              setSources(prev => {
+                if (prev.find(s => s.url === data.url)) return prev;
+                return [...prev, data];
+              });
+            } else if (eventType === 'chunk') {
+              setReport(prev => prev + data.text);
+            } else if (eventType === 'done') {
+              setStatus('done');
+            } else if (eventType === 'error') {
+              setError(data.error || '调研出错，请重试');
+              setStatus('error');
+            }
+          } catch {}
+        }
+      }
+
+      // 确保状态更新
+      setStatus(prev => prev === 'researching' ? 'done' : prev);
+
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        // 取消的请求，忽略
+        return;
+      }
+      console.error('[Research] Error:', err);
+      setError(err.message || '调研出错，请重试');
       setStatus('error');
-      es.close();
-    });
+    }
   };
 
   const handleKeyDown = (e) => {
@@ -203,7 +245,7 @@ export default function ResearchPage() {
                   <a
                     key={i}
                     className="source-item"
-                    href={s.url}
+                    href={s.url || '#'}
                     target="_blank"
                     rel="noopener noreferrer"
                   >

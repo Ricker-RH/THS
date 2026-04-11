@@ -1,6 +1,7 @@
 // src/App.jsx — 主应用组件（SPA 路由）
 import { useState, useEffect } from 'react'
 import './App.css'
+import './reports.css'
 import { getHealth } from './api/client.js'
 import HomePage from './pages/HomePage.jsx'
 import ChatPage from './pages/ChatPage.jsx'
